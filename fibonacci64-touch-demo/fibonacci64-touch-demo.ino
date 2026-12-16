@@ -205,63 +205,36 @@ void handleTouch() {
   //  }
 }
 
-// adds a color to a pixel given it's XY coordinates and a "thickness" of the logical pixel
-// since we're using a sparse logical grid for mapping, there isn't an LED at every XY coordinate
-// thickness adds a little "fuzziness"
-void addColorXY(int x, int y, CRGB color, uint8_t thickness = 0)
-{
-  // ignore coordinates outside of our one byte map range
-  if (x < 0 || x > 255 || y < 0 || y > 255) return;
+// how far a wave's ring reaches on each side of its radius, in the 0-255 map coordinates
+const uint8_t waveThickness = 4;
 
-  // loop through all of the LEDs
+// adds a wave's color to every LED near the circle of the given radius around x0,y0:
+// boosted (color * 8, saturating) within waveThickness of the circle, and a faint edge one unit further out.
+// Comparing squared distances avoids square roots, so a wave costs one pass over the LEDs.
+void drawRing(uint8_t x0, uint8_t y0, uint16_t radius, const CRGB& color) {
+  int32_t inner = max((int32_t)radius - waveThickness, (int32_t)0);
+  int32_t outer = (int32_t)radius + waveThickness;
+  int32_t edgeInner = max(inner - 1, (int32_t)0);
+  int32_t edgeOuter = outer + 1;
+
+  inner *= inner;
+  outer *= outer;
+  edgeInner *= edgeInner;
+  edgeOuter *= edgeOuter;
+
+  CRGB boosted = color * 8;
+
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
-    // get the XY coordinates of the current LED
-    uint8_t ix = coordsX[i];
-    uint8_t iy = coordsY[i];
+    int32_t dx = (int32_t)coordsX[i] - x0;
+    int32_t dy = (int32_t)coordsY[i] - y0;
+    int32_t d2 = dx * dx + dy * dy;
 
-    // are the current LED's coordinates within the square centered
-    // at X,Y, with width and height of thickness?
-    if (ix >= x - thickness && ix <= x + thickness &&
-        iy >= y - thickness && iy <= y + thickness) {
+    if (d2 < edgeInner || d2 > edgeOuter) continue;
 
-      // add to the color instead of just setting it
-      // so that colors blend
-      // FastLED automatically prevents overflowing over 255
-      leds[i] += color;
-    }
-  }
-}
-
-// algorithm from http://en.wikipedia.org/wiki/Midpoint_circle_algorithm
-void drawCircle(int x0, int y0, int radius, const CRGB color, uint8_t thickness = 0)
-{
-  int a = radius, b = 0;
-  int radiusError = 1 - a;
-
-  if (radius == 0) {
-    addColorXY(x0, y0, color, thickness);
-    return;
-  }
-
-  while (a >= b)
-  {
-    addColorXY(a + x0, b + y0, color, thickness);
-    addColorXY(b + x0, a + y0, color, thickness);
-    addColorXY(-a + x0, b + y0, color, thickness);
-    addColorXY(-b + x0, a + y0, color, thickness);
-    addColorXY(-a + x0, -b + y0, color, thickness);
-    addColorXY(-b + x0, -a + y0, color, thickness);
-    addColorXY(a + x0, -b + y0, color, thickness);
-    addColorXY(b + x0, -a + y0, color, thickness);
-
-    b++;
-    if (radiusError < 0)
-      radiusError += 2 * b + 1;
-    else
-    {
-      a--;
-      radiusError += 2 * (b - a + 1);
-    }
+    // add to the color instead of just setting it so that overlapping waves blend
+    // (FastLED keeps each channel from overflowing past 255)
+    if (d2 >= inner && d2 <= outer) leds[i] += boosted;
+    else leds[i] += color;
   }
 }
 
@@ -279,10 +252,6 @@ CRGB waveColor[waveCount];
 const uint16_t maxRadius = 512;
 
 void touchDemo() {
-  // fade all of the LEDs a small amount each frame
-  // increasing this number makes the waves fade faster
-  fadeToBlackBy(leds, NUM_LEDS, WAVE_FADE);
-
   for (uint8_t i = 0; i < touchPointCount; i++) {
     // start new waves when there's a new touch
     if (touch[i] > 127 && waveRadii[i] == 0) {
@@ -296,6 +265,23 @@ void touchDemo() {
 #endif
     }
   }
+
+  // waves grow and fade one step every WAVE_STEP_MS while any are active, so their speed
+  // doesn't depend on the frame rate or on how many waves are running;
+  // between steps, leave the LEDs as they are (a new wave starts on the next step)
+  static uint32_t lastStepMillis = 0;
+  uint32_t now = millis();
+  if (activeWaves) {
+    if (now - lastStepMillis < WAVE_STEP_MS) return;
+    // keep to the schedule, unless a slow frame left it more than a step behind
+    lastStepMillis = (now - lastStepMillis < 2 * WAVE_STEP_MS) ? lastStepMillis + WAVE_STEP_MS : now;
+  } else {
+    lastStepMillis = now;
+  }
+
+  // fade all of the LEDs a small amount each step
+  // increasing this number makes the waves fade faster
+  fadeToBlackBy(leds, NUM_LEDS, WAVE_FADE);
 
   activeWaves = false;
 
@@ -315,12 +301,7 @@ void touchDemo() {
 
     activeWaves = true;
 
-    CRGB color = waveColor[i];
-
-    uint8_t x = waveX[i];
-    uint8_t y = waveY[i];
-
-    // draw waves starting from the corner closest to each touch sensor
-    drawCircle(x, y, waveRadii[i], color, 4);
+    // draw waves starting from each touch pad
+    drawRing(waveX[i], waveY[i], waveRadii[i], waveColor[i]);
   }
 }

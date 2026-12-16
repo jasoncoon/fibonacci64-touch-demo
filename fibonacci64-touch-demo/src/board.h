@@ -52,14 +52,20 @@ struct TouchPadConfig {
   #define DEFAULT_BRIGHTNESS 31
 #endif
 
-// how much all LEDs fade each frame; higher makes the waves fade faster
+// how much all LEDs fade each wave step (and each frame while no waves are running); higher makes the waves fade faster
 #ifndef WAVE_FADE
   #define WAVE_FADE 30
 #endif
 
-// how far each wave's radius grows each frame
+// how far each wave's radius grows each step
 #ifndef WAVE_SPEED
   #define WAVE_SPEED 8
+#endif
+
+// milliseconds between wave steps (each step grows the waves by WAVE_SPEED and fades by WAVE_FADE),
+// so the waves keep the same speed however many are running; lower is faster
+#ifndef WAVE_STEP_MS
+  #define WAVE_STEP_MS 12
 #endif
 
 // brightness steps for the brightness button (BUTTON_BRIGHTNESS_PIN), in ascending order
