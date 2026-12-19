@@ -20,16 +20,18 @@
 // slower waves with long trails
 #define WAVE_FADE      4
 #define WAVE_SPEED     4
-#define WAVE_HUE_STEPS 8
+
+// brighter patterns
+#define PATTERN_FADE   4
 
 const TouchPadConfig touchPads[] = {
-  // pin, min,  max, x,   y
-  { A0,   792, 1016, 255, 151 },
-  { A1,   259, 1016, 228,  46 },
-  { A2,   418, 1016, 120,   0 },
-  { A3,   368, 1016,   0, 132 },
-  { A6,   368, 1016,  49, 238 },
-  { A7,   792, 1016, 122, 255 },
+  // pin, x,   y
+  { A0, 255, 151 },
+  { A1, 228,  46 },
+  { A2, 120,   0 },
+  { A3,   0, 132 },
+  { A6,  49, 238 },
+  { A7, 122, 255 },
 };
 
 #include "../maps/f64_flower.h"

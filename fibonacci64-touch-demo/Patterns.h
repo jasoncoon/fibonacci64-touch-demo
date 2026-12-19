@@ -15,7 +15,7 @@ void fillWithColorWaves(CRGB* ledarray, uint16_t numleds, CRGBPalette16& palette
   uint16_t hue16 = sHue16;//gHue * 256;
   uint16_t hueinc16 = beatsin88(113, 300, 1500);
 
-  uint16_t ms = millis();
+  uint16_t ms = tickMillis();
   uint16_t deltams = ms - sLastMillis ;
   sLastMillis  = ms;
   sPseudotime += deltams * msmultiplier;
@@ -45,11 +45,10 @@ void fillWithColorWaves(CRGB* ledarray, uint16_t numleds, CRGBPalette16& palette
 
     CRGB newcolor = ColorFromPalette( palette, index, bri8);
 
-    uint16_t pixelnumber = i;
+    // from the last LED to the first
+    uint16_t pixelnumber = (numleds - 1) - i;
 
-    if (useFibonacciOrder) pixelnumber = fibonacciToPhysical[i];
-
-    pixelnumber = (numleds - 1) - pixelnumber;
+    if (useFibonacciOrder) pixelnumber = fibonacciToPhysical[pixelnumber];
 
     nblend(ledarray[pixelnumber], newcolor, 128);
   }
@@ -81,7 +80,7 @@ void fillWithPride(bool useFibonacciOrder)
   // uint16_t hueinc16 = beatsin88(113, 1, 3000);
   uint16_t hueinc16 = beatsin88(57, 1, 128);
 
-  uint16_t ms = millis();
+  uint16_t ms = tickMillis();
   uint16_t deltams = ms - sLastMillis ;
   sLastMillis  = ms;
   sPseudotime += deltams * msmultiplier;
@@ -102,11 +101,10 @@ void fillWithPride(bool useFibonacciOrder)
 
     CRGB newcolor = CHSV( hue8, sat8, bri8);
 
-    uint16_t pixelnumber = i;
+    // from the last LED to the first
+    uint16_t pixelnumber = (NUM_LEDS - 1) - i;
 
-    if (useFibonacciOrder) pixelnumber = fibonacciToPhysical[i];
-
-    pixelnumber = (NUM_LEDS - 1) - pixelnumber;
+    if (useFibonacciOrder) pixelnumber = fibonacciToPhysical[pixelnumber];
 
     nblend( leds[pixelnumber], newcolor, 64);
   }

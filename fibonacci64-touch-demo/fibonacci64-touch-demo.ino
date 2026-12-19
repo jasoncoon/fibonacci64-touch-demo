@@ -16,6 +16,8 @@
    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// FastLED's beat functions use the ticks' clock (see src/tick.h)
+#define USE_GET_MILLISECOND_TIMER
 #include <FastLED.h>  // https://github.com/FastLED/FastLED
 #include "Adafruit_FreeTouch.h" //https://github.com/adafruit/Adafruit_FreeTouch
 // 64 bytes is one flash row, so each save erases one row (the library default, 1024 bytes, is five)
@@ -37,7 +39,11 @@ FASTLED_USING_NAMESPACE
 // #define BOARD_F64_MICRO_HDR
 // #define BOARD_F64_NANO
 
+// Uncomment to print timing and touch readings over serial (see src/debug.h):
+// #define F64_DEBUG
+
 #include "src/board.h"
+#include "src/tick.h"
 
 CRGB leds[NUM_LEDS];
 
@@ -45,18 +51,7 @@ uint8_t brightness = DEFAULT_BRIGHTNESS;
 
 const uint8_t touchPointCount = ARRAY_SIZE(touchPads);
 
-Adafruit_FreeTouch touchSensors[touchPointCount];
-
-// minimum and maximum values for each touch pad, starting from the board's calibration
-// and widened as new readings arrive
-uint16_t touchMin[touchPointCount];
-uint16_t touchMax[touchPointCount];
-
-// raw capacitive touch sensor readings
-uint16_t touchRaw[touchPointCount];
-
-// capacitive touch sensor readings, mapped/scaled one one byte each (0-255)
-uint8_t touch[touchPointCount];
+#include "src/touch.h"
 
 boolean activeWaves = false;
 
@@ -64,27 +59,31 @@ boolean activeWaves = false;
 // a count of how many there are.
 extern const TProgmemRGBGradientPaletteRef gGradientPalettes[];
 
-uint8_t gCurrentPaletteNumber = 0;
-
-CRGBPalette16 gCurrentPalette( CRGB::Black);
+CRGBPalette16 gCurrentPalette( gGradientPalettes[0] );
 CRGBPalette16 gTargetPalette( gGradientPalettes[0] );
 
 // ten seconds per color palette makes a good demo
 // 20-120 is better for deployment
-uint8_t secondsPerPalette = 10;
+const uint8_t secondsPerPalette = 10;
 
-static uint8_t hue = 0;
+uint8_t hue = 0;
 
 #include "Patterns.h"
 
-typedef void (*SimplePatternList[])();
-SimplePatternList patterns = { colorWavesFibonacci, prideFibonacci, outwardPalettes, rotatingPalettes, outwardRainbow, rotatingRainbow };
+typedef void (*SimplePattern)();
+const SimplePattern patterns[] = { colorWavesFibonacci, prideFibonacci, outwardPalettes, rotatingPalettes, outwardRainbow, rotatingRainbow };
 
 uint8_t currentPatternIndex = 0;
 const uint8_t patternCount = ARRAY_SIZE(patterns);
 
 #include "src/settings.h"
 #include "src/buttons.h"
+
+#ifdef F64_DEBUG
+  #include "src/debug.h"
+#else
+  void debugTick(uint32_t, uint32_t, uint32_t) {}
+#endif
 
 void setup() {
   Serial.begin(115200);
@@ -95,147 +94,53 @@ void setup() {
   // saved pattern and brightness, before the brightness is given to FastLED below
   loadSettings();
 
-  for (uint8_t i = 0; i < touchPointCount; i++) {
-    touchSensors[i] = Adafruit_FreeTouch(touchPads[i].pin, OVERSAMPLE_4, RESISTOR_0, FREQ_MODE_NONE);
-    touchMin[i] = touchPads[i].min;
-    touchMax[i] = touchPads[i].max;
-
-    if (!touchSensors[i].begin()) {
-      Serial.print("Failed to begin qt on touch pad ");
-      Serial.println(i);
-    }
-  }
-
 #ifdef CLK_PIN
   FastLED.addLeds<LED_TYPE, DATA_PIN, CLK_PIN, COLOR_ORDER>(leds, NUM_LEDS);
 #else
   FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS);
 #endif
-  FastLED.setDither(true);
+  FastLED.setDither(false);  // FastLED only dithers at 100 frames per second or more
   FastLED.setCorrection(TypicalSMD5050);
   FastLED.setBrightness(brightness);
   FastLED.setMaxPowerInVoltsAndMilliamps(5, MILLI_AMPS);
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   FastLED.show();
 
-  FastLED.setBrightness(brightness);
-
+  setupTouch();
   setupButtons();
 }
 
 void loop() {
-  // Add entropy to random number generator; we use a lot of it.
-  random16_add_entropy(random(256));
-
-  handleTouch();
   handleButtons();
   handleSettings();
 
+  if (!tickDue()) return;
+
+  uint32_t start = micros();
+  readTouch();
+
+  uint32_t touchEnd = micros();
+  startTick(Tick { tick.number + 1, touchedPads, nextSeed(), currentPatternIndex, brightness });
+  updateColors();
+  if (!activeWaves) patterns[tick.pattern]();
+  touchWaves();
+
+  uint32_t drawEnd = micros();
+  FastLED.setBrightness(tick.brightness);
+  FastLED.show();
+
+  debugTick(touchEnd - start, drawEnd - touchEnd, micros() - drawEnd);
+}
+
+// the hue and color palette that the patterns use
+void updateColors() {
+  hue = tickMillis() / 30;
+
   // change to a new cpt-city gradient palette
-  EVERY_N_SECONDS( secondsPerPalette ) {
-    gCurrentPaletteNumber = addmod8( gCurrentPaletteNumber, 1, gGradientPaletteCount);
-    gTargetPalette = gGradientPalettes[ gCurrentPaletteNumber ];
-  }
+  gTargetPalette = gGradientPalettes[tickMillis() / 1000 / secondsPerPalette % gGradientPaletteCount];
 
-  EVERY_N_MILLISECONDS(40) {
-    // slowly blend the current palette to the next
-    nblendPaletteTowardPalette( gCurrentPalette, gTargetPalette, 8);
-  }
-  
-  EVERY_N_MILLIS(30) {
-    hue++;
-  }
-
-  if (!activeWaves) {
-    patterns[currentPatternIndex]();
-  }
-
-  touchDemo();
-
-  // insert a delay to keep the framerate modest
-  FastLED.delay(1000 / FRAMES_PER_SECOND);
-}
-
-bool touchChanged = true;
-
-void handleTouch() {
-  for (uint8_t i = 0; i < touchPointCount; i++) {
-    touchRaw[i] = touchSensors[i].measure();
-
-    // // uncomment to display raw touch values in the serial monitor/plotter
-    //    Serial.print(touchRaw[i]);
-    //    Serial.print(" ");
-
-    if (touchRaw[i] < touchMin[i]) {
-      touchMin[i] = touchRaw[i];
-      touchChanged = true;
-    }
-
-    if (touchRaw[i] > touchMax[i]) {
-      touchMax[i] = touchRaw[i];
-      touchChanged = true;
-    }
-
-    touch[i] = map(touchRaw[i], touchMin[i], touchMax[i], 0, 255);
-
-    // // uncomment to display mapped/scaled touch values in the serial monitor/plotter
-    //    Serial.print(touch[i]);
-    //    Serial.print(" ");
-  }
-
-  // // uncomment to display raw and/or mapped/scaled touch values in the serial monitor/plotter
-  //  Serial.println();
-
-  // uncomment to display raw, scaled, min, max touch values in the serial monitor/plotter
-  //  if (touchChanged) {
-  //    for (uint8_t i = 0; i < touchPointCount; i++) {
-  //      Serial.print(touchRaw[i]);
-  //      Serial.print(" ");
-  //      Serial.print(touch[i]);
-  //      Serial.print(" ");
-  //      Serial.print(touchMin[i]);
-  //      Serial.print(" ");
-  //      Serial.print(touchMax[i]);
-  //      Serial.print(" ");
-  //    }
-  //
-  //    Serial.println();
-  //
-  //    touchChanged = false;
-  //  }
-}
-
-// how far a wave's ring reaches on each side of its radius, in the 0-255 map coordinates
-const uint8_t waveThickness = 4;
-
-// adds a wave's color to every LED near the circle of the given radius around x0,y0:
-// boosted (color * 8, saturating) within waveThickness of the circle, and a faint edge one unit further out.
-// Comparing squared distances avoids square roots, so a wave costs one pass over the LEDs.
-void drawRing(uint8_t x0, uint8_t y0, uint16_t radius, const CRGB& color) {
-  int32_t inner = max((int32_t)radius - waveThickness, (int32_t)0);
-  int32_t outer = (int32_t)radius + waveThickness;
-  int32_t edgeInner = max(inner - 1, (int32_t)0);
-  int32_t edgeOuter = outer + 1;
-
-  inner *= inner;
-  outer *= outer;
-  edgeInner *= edgeInner;
-  edgeOuter *= edgeOuter;
-
-  CRGB boosted = color * 8;
-
-  for (uint16_t i = 0; i < NUM_LEDS; i++) {
-    int32_t dx = (int32_t)coordsX[i] - x0;
-    int32_t dy = (int32_t)coordsY[i] - y0;
-    int32_t d2 = dx * dx + dy * dy;
-
-    if (d2 < edgeInner || d2 > edgeOuter) continue;
-
-    // add to the color instead of just setting it so that overlapping waves blend
-    // (FastLED keeps each channel from overflowing past 255)
-    if (d2 >= inner && d2 <= outer) leds[i] += boosted;
-    else leds[i] += color;
-  }
+  // slowly blend the current palette to the next
+  if (tick.number % 3 == 0) nblendPaletteTowardPalette(gCurrentPalette, gTargetPalette, 8);
 }
 
 const uint8_t waveCount = 8;
@@ -247,41 +152,131 @@ static_assert(ARRAY_SIZE(touchPads) <= waveCount, "more touch pads than waves");
 uint16_t waveRadii[waveCount];
 uint8_t waveX[waveCount];
 uint8_t waveY[waveCount];
+uint8_t waveHue[waveCount];
 CRGB waveColor[waveCount];
+
+// the hue of the newest wave, and whether there has been one yet
+uint8_t lastWaveHue = 0;
+bool anyWaveYet = false;
 
 const uint16_t maxRadius = 512;
 
-void touchDemo() {
+// how far a wave's ring reaches on each side of its radius, in the 0-255 map coordinates
+const uint8_t waveThickness = 5;
+static_assert(WAVE_SPEED <= 2 * waveThickness, "waves this fast would skip LEDs");
+
+// how white waves turn where they cross, 0-255. Colors that are already at full brightness can't add up to anything
+// brighter, so without this, crossing waves of similar colors wouldn't show.
+const uint8_t waveCrossingWhite = 128;
+
+// a random hue for a new wave, from the middle of the widest gap between the hues in use: those of the waves still
+// moving, and the newest wave's even after it's gone
+uint8_t newWaveHue() {
+  uint8_t inUse[waveCount + 1], count = 0;
+  if (anyWaveYet) inUse[count++] = lastWaveHue;
+  for (uint8_t i = 0; i < waveCount; i++) {
+    if (waveRadii[i] > 0) inUse[count++] = waveHue[i];
+  }
+  if (count == 0) return random8();
+
+  uint16_t widest = 0;
+  uint8_t start = 0;
+  for (uint8_t i = 0; i < count; i++) {
+    uint16_t gap = 256;  // up to the next hue in use, around the color wheel
+    for (uint8_t j = 0; j < count; j++) {
+      uint8_t ahead = inUse[j] - inUse[i];
+      if (ahead > 0 && ahead < gap) gap = ahead;
+    }
+    if (gap > widest) {
+      widest = gap;
+      start = inUse[i];
+    }
+  }
+  return start + widest * 3 / 8 + random8(widest / 4 + 1);
+}
+
+// a hue with its brightest channel at 255, so waves are as bright as they can be without changing color
+CRGB waveColorFor(uint8_t hue) {
+  CRGB color = CHSV(hue, 255, 255);
+  uint8_t brightest = max(color.r, max(color.g, color.b));
+  for (uint8_t c = 0; c < 3; c++) color[c] = color[c] * 255 / brightest;
+  return color;
+}
+
+// draws every wave: the LEDs within waveThickness of each wave's circle take its color. Where waves cross, their
+// colors add up, and whatever goes past full brightness turns the color toward white instead of changing its hue.
+// This checks every wave for every LED, each tick, so it compares squared distances to avoid square roots.
+void drawWaves() {
+  struct MovingWave {
+    int32_t x, y;
+    int32_t inner;   // the squared distance to the inside of the ring,
+    uint32_t width;  // and from there to the outside
+    CRGB color;
+  };
+  MovingWave moving[waveCount];
+  MovingWave* end = moving;
+
+  for (uint8_t i = 0; i < waveCount; i++) {
+    if (waveRadii[i] == 0) continue;
+    int32_t inner = max((int32_t)waveRadii[i] - waveThickness, (int32_t)0);
+    int32_t outer = (int32_t)waveRadii[i] + waveThickness;
+    end->x = waveX[i];
+    end->y = waveY[i];
+    end->inner = inner * inner;
+    end->width = outer * outer - inner * inner;
+    end->color = waveColor[i];
+    end++;
+  }
+  if (end == moving) return;
+
+  for (uint16_t led = 0; led < NUM_LEDS; led++) {
+    int32_t x = coordsX[led], y = coordsY[led];
+    uint32_t r = 0, g = 0, b = 0;
+
+    for (const MovingWave* wave = moving; wave < end; wave++) {
+      int32_t dx = x - wave->x, dy = y - wave->y;
+      // inside the inner edge wraps around to a large number, so one comparison checks both edges
+      if ((uint32_t)(dx * dx + dy * dy - wave->inner) > wave->width) continue;
+      r += wave->color.r;
+      g += wave->color.g;
+      b += wave->color.b;
+    }
+
+    if ((r | g | b) == 0) continue;
+
+    uint32_t brightest = max(r, max(g, b));
+    if (brightest > 255) {
+      uint8_t white = scale8(min(brightest - 255, (uint32_t)255), waveCrossingWhite);
+      r = r * 255 / brightest;
+      g = g * 255 / brightest;
+      b = b * 255 / brightest;
+      r += scale8(255 - r, white);
+      g += scale8(255 - g, white);
+      b += scale8(255 - b, white);
+    }
+
+    // the brighter of each channel, not the sum: a wave stays on an LED for more than one tick, and adding it to
+    // itself would change its color
+    leds[led] |= CRGB(r, g, b);
+  }
+}
+
+void touchWaves() {
   for (uint8_t i = 0; i < touchPointCount; i++) {
     // start new waves when there's a new touch
-    if (touch[i] > 127 && waveRadii[i] == 0) {
+    if (padTouched(i) && waveRadii[i] == 0) {
+      uint8_t newHue = newWaveHue();  // before this wave counts as moving
       waveRadii[i] = 32;
       waveX[i] = touchPads[i].x;
       waveY[i] = touchPads[i].y;
-#ifdef WAVE_HUE_STEPS
-      waveColor[i] = CHSV(random(WAVE_HUE_STEPS) * (256 / WAVE_HUE_STEPS), 255, 255);
-#else
-      waveColor[i] = CHSV(random(256), 255, 255);
-#endif
+      waveHue[i] = lastWaveHue = newHue;
+      waveColor[i] = waveColorFor(newHue);
+      anyWaveYet = true;
     }
   }
 
-  // waves grow and fade one step every WAVE_STEP_MS while any are active, so their speed
-  // doesn't depend on the frame rate or on how many waves are running;
-  // between steps, leave the LEDs as they are (a new wave starts on the next step)
-  static uint32_t lastStepMillis = 0;
-  uint32_t now = millis();
-  if (activeWaves) {
-    if (now - lastStepMillis < WAVE_STEP_MS) return;
-    // keep to the schedule, unless a slow frame left it more than a step behind
-    lastStepMillis = (now - lastStepMillis < 2 * WAVE_STEP_MS) ? lastStepMillis + WAVE_STEP_MS : now;
-  } else {
-    lastStepMillis = now;
-  }
-
-  // fade all of the LEDs a small amount each step
-  // increasing this number makes the waves fade faster
-  fadeToBlackBy(leds, NUM_LEDS, WAVE_FADE);
+  // fade all of the LEDs a small amount each tick
+  fadeToBlackBy(leds, NUM_LEDS, activeWaves ? WAVE_FADE : PATTERN_FADE);
 
   activeWaves = false;
 
@@ -300,8 +295,7 @@ void touchDemo() {
       continue;
 
     activeWaves = true;
-
-    // draw waves starting from each touch pad
-    drawRing(waveX[i], waveY[i], waveRadii[i], waveColor[i]);
   }
+
+  drawWaves();
 }

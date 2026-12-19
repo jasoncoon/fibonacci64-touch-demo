@@ -55,7 +55,6 @@ void cycleBrightness() {
   }
 
   brightness = next;
-  FastLED.setBrightness(brightness);
   settingsChanged();
 
   Serial.print("brightness: ");

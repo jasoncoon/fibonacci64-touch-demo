@@ -7,7 +7,7 @@ Demo Arduino firmware for Fibonacci64 boards with capacitive touch pads, running
 ### What it does
 
 * Shows an animated pattern, blending through a set of color palettes.
-* Touching a pad sends a wave of color out across the board from that pad.
+* Touching a pad sends a wave of color out across the board from that pad. Each wave gets a color well apart from those already moving, and waves turn toward white where they cross.
 * Boards with buttons: one button steps through the patterns, the other through brightness levels (15, 31, 63, 127, 255). The pattern and brightness you pick are saved a few seconds after the last press and restored at power-up.
 * Boards without buttons: each power-up shows the next pattern.
 
@@ -15,7 +15,7 @@ Patterns: color waves, pride, outward palettes, rotating palettes, outward rainb
 
 ### Supported boards
 
-One sketch supports several boards. The settings for each board (LED type and pins, touch pads and their calibration, buttons, LED map, brightness, wave style) are in [fibonacci64-touch-demo/src/boards/](fibonacci64-touch-demo/src/boards/).
+One sketch supports several boards. The settings for each board (LED type and pins, touch pads, buttons, LED map, brightness, wave style) are in [fibonacci64-touch-demo/src/boards/](fibonacci64-touch-demo/src/boards/).
 
 | Board | LEDs | Buttons | PlatformIO env | Arduino IDE define |
 |---|---|---|---|---|
@@ -45,7 +45,19 @@ python3 uf2conv.py .pio/build/f64_flower/firmware.bin -c -b 0x2000 -f SAMD21 -o 
 
 ### Touch calibration
 
-Each board file lists every touch pad's pin, its untouched (`min`) and touched (`max`) readings, and where its waves start on the board. If a pad triggers by itself or doesn't respond, uncomment the `Serial.print` lines in `handleTouch()` in the sketch and watch the readings in the serial monitor or plotter while touching the pad, then adjust its `min` and `max`.
+Each pad's untouched reading is measured at power-up, so the same firmware works on any board. Don't touch the pads while it's powering up (a pad that was touched works again once you let go). If a pad triggers by itself or doesn't respond, upload the debug build below and watch its `raw` readings while touching it. The thresholds are in `fibonacci64-touch-demo/src/touch.h`.
+
+### Timing
+
+The animation advances in fixed ticks, 12 ms apart (about 83 frames per second). Patterns get their time, random numbers and touches only from the current tick (`fibonacci64-touch-demo/src/tick.h`), so the same ticks always draw the same frames. If you add a pattern, use `tickMillis()` instead of `millis()`, and `random8()` instead of `random()`.
+
+The debug build prints timing and touch readings every 3 seconds, and picks a pattern when you send its number (0-5) over serial. It works with any board:
+
+```sh
+PLATFORMIO_BUILD_FLAGS="-D F64_DEBUG" pio run -e f64_flower -t upload -t monitor
+```
+
+In the Arduino IDE, uncomment the `#define F64_DEBUG` line near the top of the sketch instead.
 
 ### Adding a board
 

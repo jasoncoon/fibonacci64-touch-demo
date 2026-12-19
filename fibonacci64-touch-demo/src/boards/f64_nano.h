@@ -11,11 +11,11 @@
 
 // pads at the middle of each edge
 const TouchPadConfig touchPads[] = {
-  // pin, min,  max, x,   y
-  { A0,   558, 1016, 127,   0 },
-  { A1,   259, 1016,   0, 127 },
-  { A2,   418, 1016, 127, 255 },
-  { A3,   368, 1016, 255, 127 },
+  // pin, x,   y
+  { A0, 127,   0 },
+  { A1,   0, 127 },
+  { A2, 127, 255 },
+  { A3, 255, 127 },
 };
 
 #include "../maps/fibonacci64.h"

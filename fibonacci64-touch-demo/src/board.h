@@ -6,7 +6,7 @@
 //
 // Each board file defines:
 //   LED_TYPE, DATA_PIN, COLOR_ORDER, NUM_LEDS (and CLK_PIN for two-wire LEDs like SK9822/APA102)
-//   touchPads[]: pin, calibration and XY position of each touch pad
+//   touchPads[]: pin and XY position of each touch pad
 //   and then includes its LED map (src/maps/...).
 // It may also override any of the defaults at the bottom of this file,
 // and add buttons with BUTTON_BRIGHTNESS_PIN / BUTTON_PATTERN_PIN (see src/buttons.h).
@@ -15,9 +15,7 @@
 
 struct TouchPadConfig {
   uint8_t pin;
-  uint16_t min;  // untouched reading, used to filter out noise (found with the Serial.print statements in handleTouch)
-  uint16_t max;  // touched reading, used to decide when a pad is touched
-  uint8_t x;     // where waves start from, in the 0-255 map coordinates
+  uint8_t x;  // where waves start from, in the 0-255 map coordinates
   uint8_t y;
 };
 
@@ -44,34 +42,33 @@ struct TouchPadConfig {
   #define MILLI_AMPS 1400  // IMPORTANT: set the max milli-Amps of your power supply (4A = 4000mA)
 #endif
 
-#ifndef FRAMES_PER_SECOND
-  #define FRAMES_PER_SECOND 120
-#endif
-
 #ifndef DEFAULT_BRIGHTNESS
   #define DEFAULT_BRIGHTNESS 31
 #endif
 
-// how much all LEDs fade each wave step (and each frame while no waves are running); higher makes the waves fade faster
-#ifndef WAVE_FADE
-  #define WAVE_FADE 30
+// milliseconds between ticks (see src/tick.h). Waves and patterns advance one step each tick, so changing this
+// changes the speed of the waves, and how quickly everything fades
+#ifndef TICK_MS
+  #define TICK_MS 12
 #endif
 
-// how far each wave's radius grows each step
+// how far each wave's radius grows each tick
+// (more than 2 * waveThickness, in the .ino, would make the waves skip LEDs)
 #ifndef WAVE_SPEED
   #define WAVE_SPEED 8
 #endif
 
-// milliseconds between wave steps (each step grows the waves by WAVE_SPEED and fades by WAVE_FADE),
-// so the waves keep the same speed however many are running; lower is faster
-#ifndef WAVE_STEP_MS
-  #define WAVE_STEP_MS 12
+// how much all LEDs fade each tick while waves are running; higher makes the waves fade faster
+#ifndef WAVE_FADE
+  #define WAVE_FADE 30
+#endif
+
+// how much all LEDs fade each tick while no waves are running; higher makes the patterns dimmer
+#ifndef PATTERN_FADE
+  #define PATTERN_FADE 30
 #endif
 
 // brightness steps for the brightness button (BUTTON_BRIGHTNESS_PIN), in ascending order
 #ifndef BRIGHTNESS_LEVELS
   #define BRIGHTNESS_LEVELS 15, 31, 63, 127, 255
 #endif
-
-// if defined, wave hues are picked from this many evenly spaced hues instead of any hue
-// #define WAVE_HUE_STEPS 8
