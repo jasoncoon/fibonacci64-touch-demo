@@ -261,6 +261,16 @@ void drawWaves() {
   }
 }
 
+// the pattern comes back once the last wave's trail has faded to this level, 0-255
+const uint8_t waveTrailDone = 8;
+
+bool waveTrailsLit() {
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    if (leds[i].r > waveTrailDone || leds[i].g > waveTrailDone || leds[i].b > waveTrailDone) return true;
+  }
+  return false;
+}
+
 void touchWaves() {
   for (uint8_t i = 0; i < touchPointCount; i++) {
     // start new waves when there's a new touch
@@ -278,6 +288,7 @@ void touchWaves() {
   // fade all of the LEDs a small amount each tick
   fadeToBlackBy(leds, NUM_LEDS, activeWaves ? WAVE_FADE : PATTERN_FADE);
 
+  bool wereActive = activeWaves;
   activeWaves = false;
 
   for (uint8_t i = 0; i < waveCount; i++)
@@ -296,6 +307,9 @@ void touchWaves() {
 
     activeWaves = true;
   }
+
+  // after the last wave, let its trail fade before the pattern comes back
+  if (wereActive && !activeWaves) activeWaves = waveTrailsLit();
 
   drawWaves();
 }
