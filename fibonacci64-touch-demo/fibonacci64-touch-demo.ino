@@ -69,9 +69,27 @@ const uint8_t secondsPerPalette = 10;
 uint8_t hue = 0;
 
 #include "Patterns.h"
+#include "NoisePatterns.h"
+#include "PixelblazePatterns.h"
 
 typedef void (*SimplePattern)();
-const SimplePattern patterns[] = { colorWavesFibonacci, prideFibonacci, outwardPalettes, rotatingPalettes, outwardRainbow, rotatingRainbow };
+const SimplePattern patterns[] = {
+  colorWavesFibonacci,
+  prideFibonacci,
+  perlinFire,
+  coronalMassEjection,
+  polarNoise,
+  driftingNoise,
+  outwardPalettes,
+  rotatingPalettes,
+  outwardRainbow,
+  rotatingRainbow,
+};
+
+// patterns that use the touch pads themselves, instead of the touch waves
+bool patternUsesTouches(SimplePattern pattern) {
+  return pattern == polarNoise || pattern == driftingNoise || pattern == coronalMassEjection;
+}
 
 uint8_t currentPatternIndex = 0;
 const uint8_t patternCount = ARRAY_SIZE(patterns);
@@ -108,6 +126,7 @@ void setup() {
 
   setupTouch();
   setupButtons();
+  noiseSetup();
 }
 
 void loop() {
@@ -122,8 +141,7 @@ void loop() {
   uint32_t touchEnd = micros();
   startTick(Tick { tick.number + 1, touchedPads, nextSeed(), currentPatternIndex, brightness });
   updateColors();
-  if (!activeWaves) patterns[tick.pattern]();
-  touchWaves();
+  drawPattern();
 
   uint32_t drawEnd = micros();
   FastLED.setBrightness(tick.brightness);
@@ -141,6 +159,27 @@ void updateColors() {
 
   // slowly blend the current palette to the next
   if (tick.number % 3 == 0) nblendPaletteTowardPalette(gCurrentPalette, gTargetPalette, 8);
+}
+
+void drawPattern() {
+  static uint8_t previousPattern = 255;
+  SimplePattern pattern = patterns[tick.pattern];
+
+  if (patternUsesTouches(pattern)) {
+    // it starts without any ripples, swirls or pulls from before, and with the touch waves stopped, so they don't
+    // come back in the next pattern
+    if (tick.pattern != previousPattern) {
+      resetNoise();
+      resetCme();
+      stopTouchWaves();
+    }
+    pattern();
+  } else {
+    if (!activeWaves) pattern();
+    touchWaves();
+  }
+
+  previousPattern = tick.pattern;
 }
 
 const uint8_t waveCount = 8;
@@ -312,4 +351,9 @@ void touchWaves() {
   if (wereActive && !activeWaves) activeWaves = waveTrailsLit();
 
   drawWaves();
+}
+
+void stopTouchWaves() {
+  memset(waveRadii, 0, sizeof(waveRadii));
+  activeWaves = false;
 }

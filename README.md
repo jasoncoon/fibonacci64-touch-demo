@@ -9,9 +9,11 @@ Demo Arduino firmware for Fibonacci64 boards with capacitive touch pads, running
 * Shows an animated pattern, blending through a set of color palettes.
 * Touching a pad sends a wave of color out across the board from that pad. Each wave gets a color well apart from those already moving, and waves turn toward white where they cross.
 * Boards with buttons: one button steps through the patterns, the other through brightness levels (15, 31, 63, 127, 255). The pattern and brightness you pick are saved a few seconds after the last press and restored at power-up.
+* Perlin Fire and Coronal Mass Ejection (`PixelblazePatterns.h`) are ported from Pixelblaze patterns by Ben Hencke and ZRanger1, by way of the [CycloHex touch demo](https://github.com/jasoncoon/cyclohex-touch-demo). Touching a pad sends the usual waves over the fire. In Coronal Mass Ejection, holding a pad pulls the star toward it instead, and the pad glows; let go and the star drifts back.
+* In the polar clouds and drifting clouds patterns (`NoisePatterns.h`, also from the CycloHex), touching a pad sends out a ripple that shifts the colors as it passes, instead of a wave. Holding it also winds the colors around it up into a swirl, which springs back when you let go.
 * Boards without buttons: each power-up shows the next pattern.
 
-Patterns: color waves, pride, outward palettes, rotating palettes, outward rainbow, rotating rainbow.
+Patterns: color waves, pride, Perlin Fire, Coronal Mass Ejection, polar clouds, drifting clouds, outward palettes, rotating palettes, outward rainbow, rotating rainbow.
 
 ### Supported boards
 
@@ -51,7 +53,7 @@ Each pad's untouched reading is measured at power-up, so the same firmware works
 
 The animation advances in fixed ticks, 12 ms apart (about 83 frames per second). Patterns get their time, random numbers and touches only from the current tick (`fibonacci64-touch-demo/src/tick.h`), so the same ticks always draw the same frames. If you add a pattern, use `tickMillis()` instead of `millis()`, and `random8()` instead of `random()`.
 
-The debug build prints timing and touch readings every 3 seconds, and picks a pattern when you send its number (0-5) over serial. It works with any board:
+The debug build prints timing and touch readings every 3 seconds, and picks a pattern when you send its number (0-9) over serial. It works with any board:
 
 ```sh
 PLATFORMIO_BUILD_FLAGS="-D F64_DEBUG" pio run -e f64_flower -t upload -t monitor
