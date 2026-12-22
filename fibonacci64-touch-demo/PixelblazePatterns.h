@@ -69,10 +69,13 @@ inline pbNum pbY(uint16_t led) {
 // the Perlin noise is the slowest code here: built for speed (the rest of the program is built for size)
 #pragma GCC push_options
 #pragma GCC optimize("O2")
+
+// puts the noise function and its tables in RAM (about 1.9 KB), where they run faster: the chip has to wait for its flash
+#define PB_IN_RAM(name) __attribute__((section(".data.pb" name)))
 // Pixelblaze's perlin functions are stb_perlin's (by Sean Barrett, public domain), with its tables and gradients, so
 // these make the same noise: in 16.16, with 12 fraction bits inside a cell.
 
-const uint8_t pbPerlinHash[256] = {
+PB_IN_RAM("Hash") uint8_t pbPerlinHash[256] = {
   23, 125, 161, 52, 103, 117, 70, 37, 247, 101, 203, 169, 124, 126, 44, 123, 152, 238, 145, 45, 171, 114, 253, 10,
   192, 136, 4, 157, 249, 30, 35, 72, 175, 63, 77, 90, 181, 16, 96, 111, 133, 104, 75, 162, 93, 56, 66, 240,
   8, 50, 84, 229, 49, 210, 173, 239, 141, 1, 87, 18, 2, 198, 143, 57, 225, 160, 58, 217, 168, 206, 245, 204,
@@ -87,7 +90,7 @@ const uint8_t pbPerlinHash[256] = {
 };
 
 // stb_perlin's gradient for each hash: 0 to 11, the list in pbPerlinGrad()
-const uint8_t pbPerlinGradient[256] = {
+PB_IN_RAM("Gradient") uint8_t pbPerlinGradient[256] = {
   7, 9, 5, 0, 11, 1, 6, 9, 3, 9, 11, 1, 8, 10, 4, 7, 8, 6, 1, 5, 3, 10, 9, 10, 0, 8, 4, 1, 5, 2, 7, 8,
   7, 11, 9, 10, 1, 0, 4, 7, 5, 0, 11, 6, 1, 4, 2, 8, 8, 10, 4, 9, 9, 2, 5, 7, 9, 1, 7, 2, 2, 6, 11, 5,
   5, 4, 6, 9, 0, 1, 1, 0, 7, 6, 9, 8, 4, 10, 3, 1, 2, 8, 8, 9, 10, 11, 5, 11, 11, 2, 6, 10, 3, 4, 2, 4,
@@ -130,23 +133,53 @@ __attribute__((always_inline)) inline int32_t pbPerlinLerp(int32_t a, int32_t b,
   return a + ((b - a) * t >> 12);
 }
 
-// perlin(x, y, z, seed): about -1 to 1
-pbNum pbPerlin(pbNum x, pbNum y, pbNum z, uint8_t seed) {
-  int16_t px = x >> 16, py = y >> 16, pz = z >> 16;
-  uint8_t x0, x1, y0 = py, y1 = py + 1, z0 = pz, z1 = pz + 1;  // wrapping at 256
+// a coordinate times the lacunarity: exact and quick for the usual 2 and 1.5
+__attribute__((always_inline)) inline pbNum pbLacunarity(pbNum v, pbNum lacunarity) {
+  if (lacunarity == PB(2)) return v * 2;
+  if (lacunarity == PB(1.5)) return v + (v >> 1);
+  return (int64_t)v * lacunarity >> 16;
+}
+
+// z is the same for every LED in a frame, so what depends only on it is worked out once a frame, for each octave
+struct PbLayer {
+  int32_t fz, gz, w;  // from the near corners, from the far ones, and eased
+  uint8_t z0, z1;
+};
+
+const uint8_t pbOctaves = 3;
+PbLayer pbLayers[pbOctaves];
+
+void pbSetZ(pbNum z, pbNum lacunarity) {
+  for (PbLayer& layer : pbLayers) {
+    layer.fz = (z >> 4) & 4095;
+    layer.gz = layer.fz - 4096;
+    layer.w = pbPerlinEase(layer.fz);
+    layer.z0 = z >> 16;  // wrapping at 256
+    layer.z1 = layer.z0 + 1;
+    z = pbLacunarity(z, lacunarity);
+  }
+}
+
+// perlin(x, y, z, seed): about -1 to 1, with z from pbSetZ()
+// (the section's flags are spelled out, and the compiler's own commented out with @, to avoid an assembler warning)
+__attribute__((section(".data.pbPerlin,\"aw\",%progbits @"), noinline, long_call))
+pbNum pbPerlin(pbNum x, pbNum y, const PbLayer& layer, uint8_t seed) {
+  int16_t px = x >> 16, py = y >> 16;
+  uint8_t x0, x1, y0 = py, y1 = py + 1, z0 = layer.z0, z1 = layer.z1;  // wrapping at 256
   if (pbWrapX) {
     int16_t wrap = pbWrapX;
-    px %= wrap;
-    if (px < 0) px += wrap;
+    // only a few steps, for x near 0: faster than %, as this chip can't divide
+    while (px < 0) px += wrap;
+    while (px >= wrap) px -= wrap;
     x0 = px;
     x1 = px + 1 == wrap ? 0 : px + 1;
   } else {
     x0 = px;
     x1 = px + 1;
   }
-  int32_t fx = (x >> 4) & 4095, fy = (y >> 4) & 4095, fz = (z >> 4) & 4095;  // from the near corners
-  int32_t gx = fx - 4096, gy = fy - 4096, gz = fz - 4096;                    // from the far ones
-  int32_t u = pbPerlinEase(fx), v = pbPerlinEase(fy), w = pbPerlinEase(fz);
+  int32_t fx = (x >> 4) & 4095, fy = (y >> 4) & 4095, fz = layer.fz;  // from the near corners
+  int32_t gx = fx - 4096, gy = fy - 4096, gz = layer.gz;        // from the far ones
+  int32_t u = pbPerlinEase(fx), v = pbPerlinEase(fy), w = layer.w;
 
   uint8_t r0 = pbPerlinHash[(uint8_t)(pbPerlinHash[x0] + seed)];
   uint8_t r1 = pbPerlinHash[(uint8_t)(pbPerlinHash[x1] + seed)];
@@ -160,37 +193,30 @@ pbNum pbPerlin(pbNum x, pbNum y, pbNum z, uint8_t seed) {
   return pbPerlinLerp(pbPerlinLerp(n00, n01, v), pbPerlinLerp(n10, n11, v), u) * 16;
 }
 
-// a coordinate times the lacunarity: exact and quick for the usual 2 and 1.5
-__attribute__((always_inline)) inline pbNum pbLacunarity(pbNum v, pbNum lacunarity) {
-  if (lacunarity == PB(2)) return v * 2;
-  if (lacunarity == PB(1.5)) return v + (v >> 1);
-  return (int64_t)v * lacunarity >> 16;
-}
-
 // perlinRidge(x, y, z, lacunarity, gain, offset, octaves): ridges where the noise crosses 0
-inline pbNum pbPerlinRidge(pbNum x, pbNum y, pbNum z, pbNum lacunarity, pbNum gain, pbNum offset, uint8_t octaves) {
+// (z, and the same lacunarity, from pbSetZ())
+inline pbNum pbPerlinRidge(pbNum x, pbNum y, pbNum lacunarity, pbNum gain, pbNum offset) {
   pbNum sum = 0, amplitude = PB(0.5), previous = PB(1);
-  for (uint8_t i = 0; i < octaves; i++) {
-    pbNum r = offset - abs(pbPerlin(x, y, z, i));
+  for (uint8_t i = 0; i < pbOctaves; i++) {
+    pbNum r = offset - abs(pbPerlin(x, y, pbLayers[i], i));
     r = pbMul(r, r);
     sum += pbMul(pbMul(r, amplitude), previous);
     previous = r;
     x = pbLacunarity(x, lacunarity);
     y = pbLacunarity(y, lacunarity);
-    z = pbLacunarity(z, lacunarity);
     amplitude = pbMul(amplitude, gain);
   }
   return sum;
 }
 
 // perlinTurbulence(x, y, z, lacunarity, gain, octaves): the sum of the noise's size at each scale
-inline pbNum pbPerlinTurbulence(pbNum x, pbNum y, pbNum z, pbNum lacunarity, pbNum gain, uint8_t octaves) {
+// (z, and the same lacunarity, from pbSetZ())
+inline pbNum pbPerlinTurbulence(pbNum x, pbNum y, pbNum lacunarity, pbNum gain) {
   pbNum sum = 0, amplitude = PB(1);
-  for (uint8_t i = 0; i < octaves; i++) {
-    sum += abs(pbMul(pbPerlin(x, y, z, i), amplitude));
+  for (uint8_t i = 0; i < pbOctaves; i++) {
+    sum += abs(pbMul(pbPerlin(x, y, pbLayers[i], i), amplitude));
     x = pbLacunarity(x, lacunarity);
     y = pbLacunarity(y, lacunarity);
-    z = pbLacunarity(z, lacunarity);
     amplitude = pbMul(amplitude, gain);
   }
   return sum;
@@ -209,8 +235,8 @@ inline pbNum pbSmoothstepBy(pbNum v, pbNum low, pbNum scale) {
 inline pbNum pbHypot(pbNum x, pbNum y) {
   x >>= 4;
   y >>= 4;
-  uint32_t n = x * x + y * y, root = 0;  // 24 fraction bits
-  for (uint32_t bit = 1ul << 30; bit; bit >>= 2) {
+  uint32_t n = x * x + y * y, root = 0;  // 24 fraction bits, and under 2^28, so the root starts at bit 26
+  for (uint32_t bit = 1ul << 26; bit; bit >>= 2) {
     if (n >= root + bit) {
       n -= root + bit;
       root = (root >> 1) + bit;
@@ -237,7 +263,10 @@ inline pbNum pbAtan2(pbNum y, pbNum x) {
 
 
 inline void pbDraw(uint16_t led, CRGB color) {
-  leds[led] = color;
+  CRGB& out = leds[led];
+  out.r = color.r;  // one by one: copying the whole color calls memcpy()
+  out.g = color.g;
+  out.b = color.b;
 }
 
 // --- Perlin Fire ---
@@ -253,10 +282,12 @@ CRGB pbFirePaint(pbNum v, pbNum brightness) {
 void perlinFire() {
   pbWrapX = 0;
   pbNum morphTime = pbTime(6) * 256, yTime = pbTime(1.3) * 256;
+  pbSetZ(morphTime, PB(2));
 
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
-    pbNum across = pbX(i) - PB(0.5), y = pbY(i);   // translate(-0.5, 0), then scale(3, 3)
-    pbNum v = pbPerlinRidge(across * 3, y * 3 + yTime, morphTime, PB(2), PB(0.5), PB(1.1), 3);
+    pbNum across = pbX(i) - PB(0.5), y = UPSIDE_DOWN ? PB(1) - 1 - pbY(i) : pbY(i);
+    // translate(-0.5, 0), then scale(3, 3)
+    pbNum v = pbPerlinRidge(across * 3, y * 3 + yTime, PB(2), PB(0.5), PB(1.1));
     v = pbMul(v, 2 * (PB(1) - pbMul(abs(across), PB(1.8))));  // hotter in the middle
     v = min(pbMul(v, y), PB(1));                               // fading out higher up
     pbDraw(i, pbFirePaint(v, v));
@@ -346,6 +377,7 @@ void coronalMassEjection() {
   pbWrapX = 3;
   const pbNum coreSize = PB(0.2), c2 = coreSize / 4;
   pbNum t1 = pbTime(0.2), noiseTime = pbTime(10) * 256, noiseYTime = pbTime(3) * 256;
+  pbSetZ(noiseTime, PB(1.5));
 
   // where the star is: wandering (sin(...) / 2 + 0.5), and pulled toward touched pads
   pbNum middleX = PB(1) - pbWaveExact(pbTime(0.3)), middleY = PB(1) - pbWaveExact(pbTime(0.4));
@@ -355,7 +387,7 @@ void coronalMassEjection() {
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
     pbNum x = pbX(i) - middleX, y = pbY(i) - middleY;
     pbNum r = pbHypot(x, y), a = pbAtan2(y, x);
-    pbNum v = PB(1) - pbPerlinTurbulence(a, r - noiseYTime, noiseTime, PB(1.5), PB(0.25), 3);
+    pbNum v = PB(1) - pbPerlinTurbulence(a, r - noiseYTime, PB(1.5), PB(0.25));
     v = max(pbSmoothstep(0.6, 1, v), PB(1) - (pbMul(r, v) - c2) * 5);  // (r * v - c2) / coreSize
     v = pbMul(v, v);
     pbDraw(i, pbHsv(t1 - pbMul(PB(0.3125), v), pbMul(PB(6.5), r) - v, v));

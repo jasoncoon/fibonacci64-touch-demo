@@ -1,5 +1,5 @@
 // Prints timing and touch readings every DEBUG_PRINT_MS, and picks a pattern (until power-off) when its number is sent
-// over serial. Only in builds that define F64_DEBUG, which works with any board:
+// over serial: 0-9, then a for 10, b for 11 and so on. Only in builds that define F64_DEBUG, which works with any board:
 //   PlatformIO: PLATFORMIO_BUILD_FLAGS="-D F64_DEBUG" pio run -e f64_flower -t upload -t monitor
 //   Arduino IDE: uncomment the F64_DEBUG line near the top of fibonacci64-touch-demo.ino.
 
@@ -28,7 +28,8 @@ void debugTick(uint32_t touchMicros, uint32_t drawMicros, uint32_t showMicros) {
 
   bool picked = false;
   while (Serial.available()) {
-    uint8_t pattern = Serial.read() - '0';
+    int key = Serial.read();
+    uint8_t pattern = key >= 'a' ? key - 'a' + 10 : key - '0';
     if (pattern < patternCount) {
       currentPatternIndex = pattern;
       picked = true;

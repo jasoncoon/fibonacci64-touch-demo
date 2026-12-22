@@ -38,6 +38,11 @@ FASTLED_USING_NAMESPACE
 // #define BOARD_F64_MICRO
 // #define BOARD_F64_MICRO_HDR
 // #define BOARD_F64_NANO
+// #define BOARD_F128_ONE_INCH
+// #define BOARD_F128_HDR_86MM
+
+// Uncomment if the board is worn or mounted with its USB-C port at the top, so fire still burns upward:
+// #define UPSIDE_DOWN 1
 
 // Uncomment to print timing and touch readings over serial (see src/debug.h):
 // #define F64_DEBUG
@@ -71,6 +76,10 @@ uint8_t hue = 0;
 #include "Patterns.h"
 #include "NoisePatterns.h"
 #include "PixelblazePatterns.h"
+#include "Dots.h"
+#include "FibonacciPatterns.h"
+#include "SublimePatterns.h"
+#include "AuroraPatterns.h"
 
 typedef void (*SimplePattern)();
 const SimplePattern patterns[] = {
@@ -84,6 +93,15 @@ const SimplePattern patterns[] = {
   rotatingPalettes,
   outwardRainbow,
   rotatingRainbow,
+  cube,
+  fibonacciChase,
+  dotWave,
+  verticalFire,
+  matrixRain,
+  phyllotaxisBloom,
+  incrementalDrift,
+  incrementalDrift2,
+  pendulumWave,
 };
 
 // patterns that use the touch pads themselves, instead of the touch waves

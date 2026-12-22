@@ -31,12 +31,22 @@ struct TouchPadConfig {
   #include "boards/f64_micro_hdr.h"
 #elif defined(BOARD_F64_NANO)
   #include "boards/f64_nano.h"
+#elif defined(BOARD_F128_ONE_INCH)
+  #include "boards/f128_one_inch.h"
+#elif defined(BOARD_F128_HDR_86MM)
+  #include "boards/f128_hdr_86mm.h"
 #else
   // no board selected (e.g. Arduino IDE without a BOARD_... define)
   #include "boards/f64_86mm_ws2812.h"
 #endif
 
 // ---- defaults, used unless the board file defines its own ----
+
+// 1 for a board that's worn or mounted the other way up, such as a necklace that hangs from its USB-C port. It turns over
+// the patterns that have an up and a down (Perlin Fire, vertical fire and rain); the others look the same either way.
+#ifndef UPSIDE_DOWN
+  #define UPSIDE_DOWN 0
+#endif
 
 #ifndef MILLI_AMPS
   #define MILLI_AMPS 1400  // IMPORTANT: set the max milli-Amps of your power supply (4A = 4000mA)

@@ -9,8 +9,9 @@
 // turn slowly, each at its own speed, which makes the clouds morph. All the LEDs share a few directions, worked out once
 // per tick, which makes this several times faster than FastLED's 3D noise.
 //
-// Positions are in noise units, from the middle of the map: the map is 576 across, both ways. Every board has the same
-// 64 LEDs, just larger or smaller, so the sizes below are all set by the map, not by millimeters.
+// Positions are in noise units, from the middle of the map: the map is 576 across, both ways. Every board's
+// map fills the same space, whatever its size or number of LEDs, so the sizes below are all set by the map, not by
+// millimeters.
 
 #pragma once
 
