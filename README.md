@@ -1,4 +1,4 @@
-# Fibonacci64 Touch Demo
+# Fibonacci Touch Demo
 
 Demo Arduino firmware for Fibonacci64 and Fibonacci128 boards with capacitive touch pads, running on an Adafruit QT Py (SAMD21).
 
