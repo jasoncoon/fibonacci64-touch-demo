@@ -29,6 +29,8 @@ struct TouchPadConfig {
   #include "boards/f64_micro.h"
 #elif defined(BOARD_F64_MICRO_HDR)
   #include "boards/f64_micro_hdr.h"
+#elif defined(BOARD_F64_MICRO_HDR_WS2816)
+  #include "boards/f64_micro_hdr_ws2816.h"
 #elif defined(BOARD_F64_NANO)
   #include "boards/f64_nano.h"
 #elif defined(BOARD_F128_ONE_INCH)

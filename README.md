@@ -28,6 +28,7 @@ One sketch supports several boards. The settings for each board (LED type and pi
 | [Fibonacci64 Flower HDR](https://www.evilgeniuslabs.org/fibonacci64-flower-hdr) | SK9822 | A5 pattern, A4 brightness | `f64_flower_hdr` | `BOARD_F64_FLOWER_HDR` |
 | [Fibonacci64 Micro v2](https://www.evilgeniuslabs.org/fibonacci64-micro) | WS2812B | | `f64_micro` | `BOARD_F64_MICRO` |
 | [Fibonacci64 Micro HDR](https://www.evilgeniuslabs.org/fibonacci64-micro-hdr) | SK9822 | | `f64_micro_hdr` | `BOARD_F64_MICRO_HDR` |
+| [Fibonacci64 Micro HDR WS2816](https://www.evilgeniuslabs.org/fibonacci64-micro-hdr-ws2816) | WS2816 | | `f64_micro_hdr_ws2816` | `BOARD_F64_MICRO_HDR_WS2816` |
 | [Fibonacci64 Nano](https://www.evilgeniuslabs.org/fibonacci64-nano) | WS2812B | | `f64_nano` | `BOARD_F64_NANO` |
 | [One Inch Fibonacci128](https://www.evilgeniuslabs.org/one-inch-fibonacci128) | WS2812B | | `f128_one_inch` | `BOARD_F128_ONE_INCH` |
 | Fibonacci128 HDR 86mm | SK9822 | A5 pattern, A4 brightness | `f128_hdr_86mm` | `BOARD_F128_HDR_86MM` |
